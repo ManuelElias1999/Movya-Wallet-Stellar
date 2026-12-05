@@ -14,7 +14,7 @@ import { TokenSelector } from '@/components/TokenSelector';
 import { TokenIcon } from '@/components/TokenIcon';
 import { PaymentReviewSheet } from '@/components/PaymentReviewSheet';
 import { useTestnetWallet } from '@/context/TestnetWalletContext';
-import { assetBalance, preparePayment, type PaymentAsset, type PaymentReceipt, type PaymentReview } from '@/services/stellar/payments';
+import { assetBalance, normalizeAmount, preparePayment, type PaymentAsset, type PaymentReceipt, type PaymentReview } from '@/services/stellar/payments';
 import { useContacts } from '@/context/ContactsContext';
 import { contactDestination } from '@/services/backend/contacts';
 import { colors, radius } from '@/theme/tokens';
@@ -38,7 +38,12 @@ export default function SendScreen() {
   const [contactsOpen, setContactsOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
   const selected = contacts.find((item) => item.id === selectedContactId);
-  const ready = Boolean(wallet.publicKey && wallet.account && amount && (selected || address.trim()) && !preparing && !receipt && !wallet.loading);
+  const amountError = useMemo(() => {
+    if (!amount.trim()) return '';
+    try { normalizeAmount(amount); return ''; }
+    catch (failure) { return failure instanceof Error ? failure.message : 'Usa un monto válido con hasta 7 decimales.'; }
+  }, [amount]);
+  const ready = Boolean(wallet.publicKey && wallet.account && amount.trim() && !amountError && (selected || address.trim()) && !preparing && !review && !receipt && !wallet.loading);
   const balance = wallet.account ? assetBalance(wallet.account, token)?.balance ?? '0' : '—';
   const tokenColors: Record<string, string> = { USDC: '#2775CA', XLM: colors.navy, EURC: '#6857E5', AQUA: '#00A6A6' };
 
@@ -49,7 +54,7 @@ export default function SendScreen() {
   };
 
   const reviewPayment = async () => {
-    if (lock.current || !wallet.publicKey) return;
+    if (!ready || lock.current || !wallet.publicKey) return;
     lock.current = true; setPreparing(true); setError('');
     try {
       const destination = selected ? saved.persistent ? await contactDestination(selected) : selected.name === 'Ouali' ? wallet.oualiAddress : selected.address ?? '' : address.trim();
@@ -71,13 +76,14 @@ export default function SendScreen() {
           <Text style={styles.label}>Monto</Text>
           <View style={styles.amountCard}>
             <Text style={styles.currency}>{token === 'USDC' ? '$' : ''}</Text>
-            <TextInput keyboardType="decimal-pad" onChangeText={setAmount} placeholder="0.00" placeholderTextColor="#A7B2C5" style={styles.amountInput} value={amount} />
+            <TextInput accessibilityLabel="Monto" keyboardType="decimal-pad" onChangeText={setAmount} placeholder="0.00" placeholderTextColor="#A7B2C5" style={styles.amountInput} value={amount} />
             <PressableScale onPress={() => setTokensOpen(true)} pressedScale={0.94} style={styles.tokenPill}>
               <View style={styles.tokenDot}><TokenIcon code={token} color={tokenColors[token]} size={23} /></View>
               <View style={styles.tokenPillCopy}><Text style={styles.tokenPillLabel}>TOKEN</Text><Text style={styles.tokenText}>{token}</Text></View>
               <Ionicons name="chevron-down" size={15} color={colors.brand} />
             </PressableScale>
           </View>
+          {amountError ? <Text accessibilityLiveRegion="polite" style={{ color: '#B52D42', marginTop: 8, fontSize: 12 }}>{amountError}</Text> : null}
           <View style={styles.balanceRow}><Text style={styles.balance}>Balance de Testnet: {wallet.loading ? 'Actualizando…' : `${balance} ${token}`}</Text><Pressable onPress={() => void wallet.refresh()}><Text style={styles.max}>Actualizar</Text></Pressable></View>
 
           <Text style={styles.label}>Destinatario</Text>
@@ -105,7 +111,7 @@ export default function SendScreen() {
 
           {error || wallet.error ? <Text accessibilityLiveRegion="polite" style={{ color: '#B52D42', marginTop: 16, fontSize: 12, lineHeight: 18 }}>{error || wallet.error}</Text> : null}
           {receipt ? <View style={styles.summary}><View style={styles.summaryCopy}><Text style={styles.summaryTitle}>Transferencia confirmada en Testnet</Text><Text translate={false} selectable style={styles.summaryText}>{receipt.hash}</Text><PressableScale onPress={() => void Linking.openURL(receipt.explorerUrl)}><Text style={styles.changeContact}>Ver comprobante en Stellar Expert</Text></PressableScale><PressableScale onPress={() => { setReceipt(null); setAmount(''); setError(''); }}><Text style={styles.changeContact}>Hacer otro envío</Text></PressableScale></View></View> : null}
-          <PressableScale disabled={!ready} onPress={() => void reviewPayment()} style={[styles.primaryButton, !ready && styles.disabled]}><Text style={styles.primaryText}>{preparing ? 'Verificando…' : 'Revisar envío'}</Text></PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={() => void reviewPayment()} style={[styles.primaryButton, !ready && styles.disabled]}><Text style={styles.primaryText}>{preparing ? 'Verificando…' : 'Revisar envío'}</Text></PressableScale>
           <View style={styles.contextHelp}>
             <MovyaContextHelp
               actionPrompt={`Quiero enviar ${amount || 'un monto'} de ${token}. Ayúdame a elegir el destinatario y preparar el envío.`}
