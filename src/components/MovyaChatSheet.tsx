@@ -109,13 +109,12 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
 
   const sendDirect = (message: string) => {
     const clean = message.trim();
-    if (!clean) return;
+    const pending = flow.get();
+    if (!clean || ['preparing', 'submitting', 'unknown'].includes(pending.phase)) return;
     const id = Date.now();
     const normalized = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const pending = flow.get();
     setMessages(current => [...current, { id, role: 'user', kind: 'text', text: clean }]);
     setText('');
-    if (['preparing', 'submitting', 'unknown'].includes(pending.phase)) return;
     if (pending.phase === 'review' || pending.phase === 'choosing') {
       if (/^(si|confirmar|confirmo|adelante|yes|confirm|go ahead)$/.test(normalized) && pending.phase === 'review') {
         void flow.confirm();

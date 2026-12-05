@@ -1,6 +1,7 @@
 import { createElement, useImperativeHandle } from 'react';
 import type { PaymentReview } from '../../src/services/stellar/payments';
 export const calls = { prepare: [] as any[], submit: [] as any[], resolve: [] as string[], close: 0 };
+export const controls = { beforePrepare: undefined as undefined | (() => Promise<void>) };
 export const wallet = { publicKey: 'GSENDER', account: null, oualiAddress: '', refresh: async () => {}, sign: async () => 'signed-xdr' };
 export const contacts = [{ id: 'prueba', name: 'Prueba', handle: 'prueba@example.com', email: 'prueba@example.com', address: 'GPRUEBA' }];
 export const useTestnetWallet = () => wallet;
@@ -42,6 +43,7 @@ export const validateAddress = (value: string) => { if (!value.startsWith('G')) 
 export const contactDestination = async (contact: typeof contacts[number]) => { calls.resolve.push(contact.id); return contact.address; };
 export const preparePayment = async (input: any): Promise<PaymentReview> => {
   calls.prepare.push(input);
+  await controls.beforePrepare?.();
   return { ...input, amount: `${input.amount}.0000000`, fee: '0.0000100', hash: 'a'.repeat(64), xdr: 'review-xdr', expiresAt: 9999999999 };
 };
 export const submitPayment = async (review: PaymentReview) => { calls.submit.push(review); return { hash: review.hash, explorerUrl: `https://stellar.expert/explorer/testnet/tx/${review.hash}` }; };
