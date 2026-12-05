@@ -11,20 +11,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/theme/tokens';
 import { MovyaLogo } from '@/components/MovyaLogo';
 import { useAuth } from '@/context/AuthContext';
-import { displayName, formatEnteredAmount } from '@/services/presentation';
+import { displayName } from '@/services/presentation';
 import { useContacts } from '@/context/ContactsContext';
 import { useTestnetWallet } from '@/context/TestnetWalletContext';
-import { assetBalance, checkSubmission, preparePayment, SubmissionUnknownError, submitPayment, validateAddress } from '@/services/stellar/payments';
-import { resolveContactWithConfirmation } from '@/components/confirmContactAddress';
+import { assetBalance, checkSubmission, preparePayment, submitPayment, validateAddress } from '@/services/stellar/payments';
+import { contactDestination } from '@/services/backend/contacts';
 import { createChatPaymentFlow, matchChatContacts } from '@/services/chatPayment';
-import { assertNotDuplicate, recordPayment } from '@/services/security/duplicateGuard';
 import { ChatPaymentCard } from '@/components/ChatPaymentCard';
-import { SwapReviewCard } from '@/components/SwapReviewCard';
-import { useSwapFlow } from '@/context/useSwapFlow';
-import { swapBlocked } from '@/services/swapFlow';
-import type { PaymentAsset } from '@/services/stellar/payments';
 import { useLanguage } from '@/i18n/Language';
-import { chatTopic, parseSendRequest, parseSwapRequest } from '@/services/chatIntent';
+import { chatTopic, parseSendRequest } from '@/services/chatIntent';
 
 type TextMessage = { id: number; role: 'movya' | 'user'; kind: 'text'; text: string };
 type VoiceMessage = { id: number; role: 'user'; kind: 'voice'; duration: number };
@@ -40,7 +35,6 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
   const { t } = useLanguage();
   const wallet = useTestnetWallet();
   const auth = useAuth();
-  const { flow: swapFlow, state: swapState } = useSwapFlow();
   const name = displayName(auth.user?.user_metadata).split(/\s+/)[0];
   const saved = useContacts();
   const insets = useSafeAreaInsets();
@@ -51,7 +45,6 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [playingVoiceId, setPlayingVoiceId] = useState<number | null>(null);
-  const [suggestionsVisible, setSuggestionsVisible] = useState(true);
   const [messages, setMessages] = useState<Message[]>([
     { id: 1, role: 'movya', kind: 'text', text: `Hola, ${name}. Puedo ayudarte a enviar, recibir o cambiar dinero en Stellar. Prueba escribiendo: “Envía 20 USDC a Ouali”.` },
   ]);
@@ -68,7 +61,7 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
 
   const createMovyaReply = (message: string, id: number): TextMessage => {
     const topic = chatTopic(message);
-    if (topic === 'balance') return { id, role: 'movya', kind: 'text', text: wallet.publicKey ? wallet.account ? `En Testnet tienes ${formatEnteredAmount(assetBalance(wallet.account, 'USDC')?.balance ?? '0')} USDC y ${formatEnteredAmount(assetBalance(wallet.account, 'XLM')?.balance ?? '0')} XLM. Son tokens de prueba.` : 'Solicita XLM desde Inicio y actualiza tu saldo.' : 'Tu balance total de demostración es $1,629.24. Puedo mostrarte el detalle de cada activo si quieres.' };
+    if (topic === 'balance') return { id, role: 'movya', kind: 'text', text: wallet.publicKey ? wallet.account ? `En Testnet tienes ${assetBalance(wallet.account, 'USDC')?.balance ?? '0'} USDC y ${assetBalance(wallet.account, 'XLM')?.balance ?? '0'} XLM. Son tokens de prueba.` : 'Solicita XLM desde Inicio y actualiza tu saldo.' : 'Tu balance total de demostración es $1,629.24. Puedo mostrarte el detalle de cada activo si quieres.' };
     if (topic === 'swap') return { id, role: 'movya', kind: 'text', text: 'Claro. Dime qué activo quieres entregar, cuál quieres recibir y el monto. Después te mostraré la cotización antes de confirmar.' };
     if (topic === 'contact') return { id, role: 'movya', kind: 'text', text: 'Puedo ayudarte. Dime el nombre y luego comparte su correo de Movya o su dirección Stellar pública.' };
     if (topic === 'receive') return { id, role: 'movya', kind: 'text', text: 'Puedes recibir por Stellar usando tu QR o tu dirección pública. Puedo ayudarte a copiarla o compartirla.' };
@@ -88,7 +81,7 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
       const contact = contactId ? matches.find(c => c.id === contactId) : matches[0];
       if (contactId && !contact) throw new Error('El contacto cambió. Escribe el envío de nuevo.');
       if (contact) {
-        const destination = currentSaved.persistent ? await resolveContactWithConfirmation(contact, () => void currentSaved.refresh()) : contact.name === 'Ouali' ? currentWallet.oualiAddress : contact.address ?? '';
+        const destination = currentSaved.persistent ? await contactDestination(contact) : contact.name === 'Ouali' ? currentWallet.oualiAddress : contact.address ?? '';
         validateAddress(destination);
         return { destination, name: contact.name };
       }
@@ -98,71 +91,45 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
       return { destination, name: destination };
     },
     prepare: preparePayment,
-    submit: async review => {
-      assertNotDuplicate(review);
-      try { const receipt = await submitPayment(review, () => latest.current.wallet.signPayment(review), latest.current.wallet.signerPublicKey ?? undefined); recordPayment(review); return receipt; }
-      catch (error) { if (error instanceof SubmissionUnknownError) recordPayment(review); throw error; }
-    },
+    submit: review => submitPayment(review, latest.current.wallet.sign),
     check: checkSubmission,
     refresh: () => latest.current.wallet.refresh(),
   }));
   const payment = useSyncExternalStore(flow.subscribe, flow.get, flow.get);
-  const paymentBusy = ['preparing', 'submitting', 'unknown'].includes(payment.phase) || swapBlocked(swapState) || swapState.phase === 'quoting';
+  const paymentBusy = ['preparing', 'submitting', 'unknown'].includes(payment.phase);
   const closeChat = () => {
-    if (['submitting', 'unknown'].includes(flow.get().phase) || swapBlocked(swapFlow.get())) return;
+    if (['submitting', 'unknown'].includes(flow.get().phase)) return;
     Keyboard.dismiss(); onClose();
   };
   useEffect(() => {
     if (!open) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { closeChat(); return true; });
     return () => subscription.remove();
-  }, [open, onClose, flow, swapFlow]);
+  }, [open, onClose, flow]);
 
   const sendDirect = (message: string) => {
     const clean = message.trim();
     if (!clean) return;
     const id = Date.now();
     const normalized = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    let pending = flow.get();
-    let pendingSwap = swapFlow.get();
-    if (pending.phase === 'success' || pending.phase === 'error') { flow.clear(); pending = flow.get(); }
-    if (pendingSwap.phase === 'success' || pendingSwap.phase === 'error') { swapFlow.clear(); pendingSwap = swapFlow.get(); }
-    setSuggestionsVisible(false);
+    const pending = flow.get();
     setMessages(current => [...current, { id, role: 'user', kind: 'text', text: clean }]);
     setText('');
-    if (['preparing', 'submitting', 'unknown'].includes(pending.phase) || swapBlocked(pendingSwap) || pendingSwap.phase === 'quoting') return;
-    if (pendingSwap.phase === 'review') {
-      if (/^(si|confirmar|confirmo|adelante|yes|confirm|go ahead)$/.test(normalized)) void swapFlow.confirm();
-      else if (/^(no|cancelar|cancela|cancel)$/.test(normalized)) {
-        swapFlow.clear();
-        setSuggestionsVisible(true);
-        setMessages(current => [...current, { id: id + 1, role: 'movya', kind: 'text', text: 'Cambio cancelado. No se movió ningún fondo.' }]);
-      } else setMessages(current => [...current, { id: id + 1, role: 'movya', kind: 'text', text: 'Responde Sí para confirmar el cambio o No para cancelarlo.' }]);
-      return;
-    }
+    if (['preparing', 'submitting', 'unknown'].includes(pending.phase)) return;
     if (pending.phase === 'review' || pending.phase === 'choosing') {
       if (/^(si|confirmar|confirmo|adelante|yes|confirm|go ahead)$/.test(normalized) && pending.phase === 'review') {
         void flow.confirm();
       } else if (/^(no|cancelar|cancela|cancel)$/.test(normalized)) {
         flow.cancel();
-        setSuggestionsVisible(true);
         setMessages(current => [...current, { id: id + 1, role: 'movya', kind: 'text', text: 'Transacción cancelada. No se movió ningún fondo. ¿Deseas hacer algo más?' }]);
       } else {
         setMessages(current => [...current, { id: id + 1, role: 'movya', kind: 'text', text: pending.phase === 'choosing' ? 'Elige un contacto de la lista o escribe No para cancelar.' : 'Antes de continuar, responde Sí para confirmar o No para cancelar la transacción pendiente.' }]);
       }
       return;
     }
-    const swap = parseSwapRequest(clean);
-    if (swap) {
-      void swapFlow.start({ source: wallet.publicKey ?? '', amount: swap.amount, from: swap.from as PaymentAsset, to: swap.to as PaymentAsset });
-      return;
-    }
     const transaction = parseSendRequest(clean);
-    if (transaction) { swapFlow.clear(); void flow.start(transaction); }
-    else {
-      setMessages(current => [...current, createMovyaReply(clean, id + 1)]);
-      setSuggestionsVisible(true);
-    }
+    if (transaction) void flow.start(transaction);
+    else setMessages(current => [...current, createMovyaReply(clean, id + 1)]);
     void Haptics.selectionAsync();
   };
 
@@ -170,26 +137,12 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
     if (!open || !initialPrompt || consumedPrompt.current === initialPrompt) return;
     consumedPrompt.current = initialPrompt;
     const id = Date.now();
-    setSuggestionsVisible(false);
-    const swap = parseSwapRequest(initialPrompt);
-    if (swap) {
-      setMessages(current => [...current, { id, role: 'user', kind: 'text', text: t(initialPrompt) }]);
-      void swapFlow.start({ source: wallet.publicKey ?? '', amount: swap.amount, from: swap.from as PaymentAsset, to: swap.to as PaymentAsset });
-      return;
-    }
     const request = parseSendRequest(initialPrompt);
     if (request) {
       setMessages(current => [...current, { id, role: 'user', kind: 'text', text: t(initialPrompt) }]);
       void flow.start(request);
-    } else {
-      setMessages((current) => [...current, { id, role: 'user', kind: 'text', text: t(initialPrompt) }, createMovyaReply(initialPrompt, id + 1)]);
-      setSuggestionsVisible(true);
-    }
-  }, [initialPrompt, open, t, flow, swapFlow]);
-
-  useEffect(() => {
-    if (payment.phase === 'success' || swapState.phase === 'success') setSuggestionsVisible(true);
-  }, [payment.phase, swapState.phase]);
+    } else setMessages((current) => [...current, { id, role: 'user', kind: 'text', text: t(initialPrompt) }, createMovyaReply(initialPrompt, id + 1)]);
+  }, [initialPrompt, open, t, flow]);
 
   const send = () => {
     const clean = text.trim();
@@ -203,7 +156,6 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
     const duration = Math.max(recordingSeconds, 1);
     const id = Date.now();
     setMessages((current) => [...current, { id, role: 'user', kind: 'voice', duration }, createMovyaReply('Quiero hacer una operación', id + 1)]);
-    setSuggestionsVisible(false);
     setRecording(false); setRecordingSeconds(0);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
@@ -215,7 +167,7 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
       <View style={styles.chatBackdrop} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <BlurView intensity={78} tint="light" style={[styles.header, { minHeight: 76 + insets.top, paddingTop: insets.top }]}>
-          <Pressable accessibilityLabel="Cerrar chat" accessibilityState={{ disabled: (['submitting', 'unknown'].includes(payment.phase) || swapBlocked(swapState)) }} disabled={(['submitting', 'unknown'].includes(payment.phase) || swapBlocked(swapState))} onPress={closeChat} style={styles.closeButton}><Ionicons name="chevron-down" size={24} color={colors.ink} /></Pressable>
+          <Pressable accessibilityLabel="Cerrar chat" accessibilityState={{ disabled: ['submitting', 'unknown'].includes(payment.phase) }} disabled={['submitting', 'unknown'].includes(payment.phase)} onPress={closeChat} style={styles.closeButton}><Ionicons name="chevron-down" size={24} color={colors.ink} /></Pressable>
           <View style={styles.identity}>
             <View style={styles.logoWrap}><MovyaLogo size={45} /><View style={styles.statusDot} /></View>
             <View><Text style={styles.title}>Movya</Text><Text style={styles.status}>Asistente financiero · En línea</Text></View>
@@ -248,9 +200,8 @@ export function MovyaChatSheet({ open, onClose, initialPrompt }: MovyaChatSheetP
               <LinearGradient colors={['#176BFF', '#064AAE']} end={{ x: 1, y: 1 }} style={[styles.bubble, styles.userBubble]}><Text translate={false} style={[styles.messageText, styles.userText]}>{message.text}</Text><Text style={styles.userTime}>Ahora</Text></LinearGradient>
             </View>
           ))}
-          <ChatPaymentCard state={payment} flow={flow} onCancel={() => setSuggestionsVisible(true)} />
-          <SwapReviewCard state={swapState} flow={swapFlow} onCancel={() => setSuggestionsVisible(true)} />
-          {suggestionsVisible ? <View style={styles.suggestions}>{suggestions.map((suggestion) => <Pressable key={suggestion} disabled={paymentBusy} accessibilityState={{ disabled: paymentBusy }} onPress={() => sendDirect(t(suggestion))} style={styles.suggestion}><Ionicons name="sparkles-outline" size={14} color={colors.brand} /><Text style={styles.suggestionText}>{suggestion}</Text><Ionicons name="arrow-up-circle" size={15} color={colors.brand} /></Pressable>)}</View> : null}
+          <ChatPaymentCard state={payment} flow={flow} />
+          <View style={styles.suggestions}>{suggestions.map((suggestion) => <Pressable key={suggestion} disabled={paymentBusy} accessibilityState={{ disabled: paymentBusy }} onPress={() => sendDirect(t(suggestion))} style={styles.suggestion}><Ionicons name="sparkles-outline" size={14} color={colors.brand} /><Text style={styles.suggestionText}>{suggestion}</Text><Ionicons name="arrow-up-circle" size={15} color={colors.brand} /></Pressable>)}</View>
         </ScrollView>
 
         <BlurView intensity={88} tint="light" style={[styles.composerArea, { paddingBottom: Math.max(insets.bottom, 12) }]}>
