@@ -14,6 +14,8 @@ import { contactDestination, type Contact } from '@/services/backend/contacts';
 import { KeyboardSheet } from '@/components/KeyboardSheet';
 import { colors, radius } from '@/theme/tokens';
 
+const searchText = (value: string) => value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 export default function ContactsScreen() {
   const router = useRouter();
   const saved = useContacts();
@@ -28,7 +30,7 @@ export default function ContactsScreen() {
   const [newName, setNewName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [identifierType, setIdentifierType] = useState<'email' | 'address'>('email');
-  const ordered = useMemo(() => contacts.filter(c => `${c.name} ${c.handle}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => Number(b.favorite) - Number(a.favorite)), [contacts, search]);
+  const ordered = useMemo(() => contacts.filter(c => searchText(`${c.name} ${c.handle}`).includes(searchText(search))).sort((a, b) => Number(b.favorite) - Number(a.favorite)), [contacts, search]);
 
   const openContact = (contact: Contact) => {
     setSelected(contact);
@@ -83,14 +85,15 @@ export default function ContactsScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={styles.search}>
           <Ionicons name="search" size={18} color={colors.muted} />
-          <TextInput returnKeyType="done" submitBehavior="blurAndSubmit" onSubmitEditing={Keyboard.dismiss} value={search} onChangeText={setSearch} placeholder="Buscar personas" placeholderTextColor={colors.muted} style={styles.input} />
+          <TextInput accessibilityLabel="Buscar personas" autoCorrect={false} returnKeyType="done" submitBehavior="blurAndSubmit" onSubmitEditing={Keyboard.dismiss} value={search} onChangeText={setSearch} placeholder="Buscar personas" placeholderTextColor={colors.muted} style={styles.input} />
+          {search ? <Pressable accessibilityRole="button" accessibilityLabel="Limpiar búsqueda" onPress={() => setSearch('')} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="close-circle" size={20} color={colors.muted} /></Pressable> : null}
         </View>
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Tus contactos</Text><PressableScale accessibilityLabel="Agregar contacto" onPress={() => setAdding(true)} pressedScale={0.9} style={styles.add}><Ionicons name="person-add-outline" size={18} color={colors.brand} /></PressableScale></View>
         {saved.loading ? <Text style={styles.handle}>Cargando tus contactos…</Text> : null}
         {saved.error ? <Pressable onPress={() => void saved.refresh()}><Text style={styles.handle}>{saved.error} · Reintentar</Text></Pressable> : null}
         {!saved.persistent ? <Text style={styles.addDescription}>Estos contactos son de demostración. Ingresa con tu correo para guardar personas.</Text> : null}
         <View style={styles.card}>
-          {!ordered.length && !saved.loading ? <Text style={[styles.handle, { padding: 20 }]}>Todavía no hay contactos. Agrega tu primera persona.</Text> : null}
+          {!ordered.length && !saved.loading ? <Text accessibilityLiveRegion="polite" style={[styles.handle, { padding: 20 }]}>{contacts.length ? 'No encontramos contactos con esa búsqueda.' : 'Todavía no hay contactos. Agrega tu primera persona.'}</Text> : null}
           {ordered.map((contact, index) => (
             <PressableScale key={contact.id} onPress={() => openContact(contact)} style={[styles.contact, index > 0 && styles.divider]}>
               <View style={[styles.avatar, { backgroundColor: contact.color }]}><Text translate={false} style={styles.avatarText}>{contact.initials}</Text></View>
