@@ -27,24 +27,27 @@ export default function SwapScreen() {
   const [toOpen, setToOpen] = useState(false);
 
   const chooseFrom = (value: string) => {
+    if (value !== from) setAmount('');
     if (value === to) setTo(from);
     setFrom(value);
     setFromOpen(false);
   };
 
   const chooseTo = (value: string) => {
+    if (value !== to) setAmount('');
     if (value === from) setFrom(to);
     setTo(value);
     setToOpen(false);
   };
 
   const switchAssets = () => {
+    setAmount('');
     setFrom(to);
     setTo(from);
   };
 
-  const assetSelector = (code: string, onPress: () => void) => (
-    <PressableScale onPress={onPress} pressedScale={0.97} style={styles.assetBox}>
+  const assetSelector = (code: string, onPress: () => void, label: string) => (
+    <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} pressedScale={0.97} style={styles.assetBox}>
       <View style={styles.assetDot}><TokenIcon code={code} color={tokenInfo[code].color} size={37} /></View>
       <View style={styles.assetCopy}><Text style={styles.assetName}>{tokenInfo[code].name}</Text><Text style={styles.assetNetwork}>Activo en Stellar</Text></View>
       <Text style={styles.code}>{code}</Text>
@@ -58,17 +61,18 @@ export default function SwapScreen() {
       <PageHeader subtitle="Revisarás la cotización antes de confirmar" title="Cambiar dinero" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView keyboardDismissMode="on-drag" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.preview}>Vista previa: los cambios de activos aún no están habilitados.</Text>
         <Text style={styles.label}>Tú entregas</Text>
-        {assetSelector(from, () => setFromOpen(true))}
+        {assetSelector(from, () => setFromOpen(true), 'Elegir activo que entregas')}
         <View style={styles.amountBox}>
-          <TextInput keyboardType="decimal-pad" onChangeText={setAmount} placeholder="0.00" placeholderTextColor="#94A5BE" style={styles.amountInput} value={amount} />
+          <TextInput accessibilityLabel="Monto a cambiar" keyboardType="decimal-pad" onChangeText={setAmount} placeholder="0.00" placeholderTextColor="#94A5BE" style={styles.amountInput} value={amount} />
           <View style={styles.amountToken}><Text style={styles.amountTokenText}>{from}</Text></View>
         </View>
 
-        <PressableScale onPress={switchAssets} pressedScale={0.88} style={styles.switch}><Ionicons name="swap-vertical" size={22} color={colors.brand} /></PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Invertir activos" onPress={switchAssets} pressedScale={0.88} style={styles.switch}><Ionicons name="swap-vertical" size={22} color={colors.brand} /></PressableScale>
 
         <Text style={styles.label}>Tú recibes</Text>
-        {assetSelector(to, () => setToOpen(true))}
+        {assetSelector(to, () => setToOpen(true), 'Elegir activo que recibes')}
         <View style={styles.outputBox}>
           <Text style={styles.output}>{amount ? '—' : '0.00'}</Text>
           <View style={[styles.amountToken, styles.outputToken]}><Text style={styles.amountTokenText}>{to}</Text></View>
@@ -105,6 +109,7 @@ export default function SwapScreen() {
 }
 
 const styles = StyleSheet.create({
+  preview: { color: colors.muted, fontSize: 12, lineHeight: 18, marginBottom: 16 },
   safeArea: { flex: 1, backgroundColor: '#D8E1EB' },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', padding: 20, paddingBottom: 44 },
   label: { color: colors.text, fontSize: 13, fontWeight: '800', marginTop: 18, marginBottom: 9 },

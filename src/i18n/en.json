@@ -1,4 +1,9 @@
 {
+  "Vista previa: los cambios de activos aún no están habilitados.": "Preview: asset swaps are not enabled yet.",
+  "Elegir activo que entregas": "Choose the asset to send",
+  "Elegir activo que recibes": "Choose the asset to receive",
+  "Monto a cambiar": "Amount to swap",
+  "Invertir activos": "Reverse assets",
   "Próximamente": "Coming soon",
   "Limpiar búsqueda": "Clear search",
   "No encontramos contactos con esa búsqueda.": "No contacts match that search.",
