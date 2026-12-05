@@ -1,50 +1,35 @@
-import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
-import { useContacts } from '@/context/ContactsContext';
-import { RecipientRiskNotice } from '@/components/RecipientRiskNotice';
-import { assessRecipient } from '@/services/security/recipientRisk';
-import { formatEnteredAmount } from '@/services/presentation';
 import { Pressable, Text } from '@/i18n/primitives';
 import type { ChatPaymentState, createChatPaymentFlow } from '@/services/chatPayment';
 import { colors } from '@/theme/tokens';
 
-export function ChatPaymentCard({ state, flow, onCancel }: { state: ChatPaymentState; flow: ReturnType<typeof createChatPaymentFlow>; onCancel?: () => void }) {
-  const { contacts } = useContacts();
-  const { review, request, receipt } = state;
-  const [acknowledged, setAcknowledged] = useState(false);
-  useEffect(() => setAcknowledged(false), [review?.hash]);
-  const risk = useMemo(() => review ? assessRecipient({ destination: review.destination, amount: review.amount, asset: review.asset, known: contacts.filter(c => c.address).map(c => ({ address: c.address!, label: c.name })) }) : null, [review, contacts]);
+export function ChatPaymentCard({ state, flow }: { state: ChatPaymentState; flow: ReturnType<typeof createChatPaymentFlow> }) {
   if (state.phase === 'idle') return null;
-  const confirm = () => {
-    if (risk?.needsExtraConfirmation && !acknowledged) { setAcknowledged(true); return; }
-    void flow.confirm();
-  };
+  const { review, request, receipt } = state;
   const busy = state.phase === 'preparing' || state.phase === 'submitting';
-  const cancel = () => { if (flow.cancel()) onCancel?.(); };
   return <View style={styles.card} accessibilityLiveRegion="polite">
     <Text style={styles.title}>{state.phase === 'success' ? 'Transacción exitosa' : state.phase === 'choosing' ? 'Elegir contacto' : 'Revisa tu transferencia'}</Text>
-    {request ? <Text style={styles.amount}>{formatEnteredAmount(review?.amount ?? request.amount)} {request.token}</Text> : null}
+    {request ? <Text style={styles.amount}>{review?.amount ?? request.amount} {request.token}</Text> : null}
     {state.phase === 'choosing' ? <>
       <Text style={styles.copy}>Tienes varias personas con ese nombre. Elige a quién quieres enviar.</Text>
       {state.choices?.map(contact => <Pressable accessibilityRole="button" key={contact.id} onPress={() => void flow.start(request!, contact.id)} style={styles.secondary}>
         <Text translate={false} style={styles.title}>{contact.name}</Text><Text translate={false} style={styles.address}>{contact.handle}</Text>
       </Pressable>)}
-      <Pressable accessibilityRole="button" onPress={cancel} style={styles.secondary}><Text>Cancelar</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => flow.cancel()} style={styles.secondary}><Text>Cancelar</Text></Pressable>
     </> : null}
     {review ? <>
       <Text style={styles.label}>Destinatario</Text><Text translate={false} style={styles.copy}>{state.recipient}</Text>
-      <Text style={styles.label}>Dirección destinataria completa</Text><Text translate={false} selectable style={styles.address}>{review.destination}</Text>
-      {risk ? <RecipientRiskNotice risk={risk} destination={review.destination} /> : null}
+      <Text style={styles.label}>Dirección destinataria</Text><Text translate={false} selectable style={styles.address}>{review.destination}</Text>
       <Text style={styles.label}>De tu wallet</Text><Text translate={false} selectable style={styles.address}>{review.source}</Text>
       <Text style={styles.label}>Red</Text><Text style={styles.copy}>Stellar · Testnet</Text>
       {review.issuer ? <><Text style={styles.label}>Emisor de USDC</Text><Text translate={false} selectable style={styles.address}>{review.issuer}</Text></> : null}
-      <Text style={styles.label}>Comisión de red</Text><Text style={styles.copy}>{formatEnteredAmount(review.fee)} XLM</Text>
+      <Text style={styles.label}>Comisión de red</Text><Text style={styles.copy}>{review.fee} XLM</Text>
     </> : null}
     {state.phase === 'review' ? <>
       <Text style={styles.copy}>Al confirmar, Movya firma y envía esta operación desde tu dispositivo. La revisión expira en 3 minutos.</Text>
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" onPress={cancel} style={[styles.secondary, styles.flex]}><Text>No</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={confirm} style={[styles.primary, styles.flex]}><Text style={styles.primaryText}>{risk?.needsExtraConfirmation && !acknowledged ? 'Revisé la dirección' : 'Sí, confirmar'}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => flow.cancel()} style={[styles.secondary, styles.flex]}><Text>No</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void flow.confirm()} style={[styles.primary, styles.flex]}><Text style={styles.primaryText}>Sí, confirmar</Text></Pressable>
       </View>
     </> : null}
     {busy ? <View style={styles.progress}><ActivityIndicator color={colors.brand} /><Text style={styles.copy}>{state.phase === 'preparing' ? 'Verificando…' : 'Enviando o verificando la transacción…'}</Text></View> : null}

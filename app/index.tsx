@@ -15,8 +15,6 @@ import { WalletForge } from '@/components/WalletForge';
 import { PasswordVisibilityButton, usePasswordVisibility } from '@/components/PasswordVisibility';
 import { PasswordInput } from '@/components/PasswordInput';
 import { colors } from '@/theme/tokens';
-import { checkPasswordStrength, MIN_PASSWORD_LENGTH } from '@/services/security/passwordStrength';
-import { isMfaRequired } from '@/services/backend/mfa';
 
 type AuthMode = 'login' | 'register';
 
@@ -30,40 +28,35 @@ export default function WelcomeScreen() {
   const [pendingEmail, setPendingEmail] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [identity, setIdentity] = useState('');
+  const [identity, setIdentity] = useState(auth.user?.email ?? '');
   const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [mfaCode, setMfaCode] = useState(''); const [needsMfa, setNeedsMfa] = useState(false);
   const passwordVisibility = usePasswordVisibility(password, busy);
-  const confirmationVisibility = usePasswordVisibility(confirmation, busy);
   const changeAuthMode = (next: AuthMode) => {
     if (next === authMode || busy || lock.current) return;
     Keyboard.dismiss();
-    setIdentity(''); setPassword(''); setConfirmation(''); setName(''); setCode(''); setPendingEmail(''); setMessage('');
-    passwordVisibility.hide(); confirmationVisibility.hide();
+    setIdentity(''); setPassword(''); setName(''); setCode(''); setPendingEmail(''); setMessage('');
+    passwordVisibility.hide();
     setAuthMode(next);
   };
-  const passwordCheck = checkPasswordStrength(password, { email: identity, name });
-  const registrationPasswordReady = authMode !== 'register' || Boolean(pendingEmail) || (passwordCheck.ok && password === confirmation);
-  const canContinue = auth.configured && !busy && (!pendingEmail || /^\d{6,10}$/.test(code.trim())) && password.length >= (authMode === 'register' ? MIN_PASSWORD_LENGTH : 1) && registrationPasswordReady && (pendingEmail || (/^\S+@\S+\.\S+$/.test(identity.trim()) && (authMode === 'login' || name.trim().length > 1))) && (!needsMfa || /^\d{6}$/.test(mfaCode));
+  const canContinue = auth.configured && !busy && (!pendingEmail || /^\d{6,10}$/.test(code.trim())) && password.length >= (authMode === 'register' ? 12 : 1) && (pendingEmail || (/^\S+@\S+\.\S+$/.test(identity.trim()) && (authMode === 'login' || name.trim().length > 1)));
+
   const continueToApp = async () => {
     if (!canContinue || lock.current) return;
     Keyboard.dismiss(); lock.current = true; setBusy(true); setMessage('');
     try {
       if (pendingEmail) await auth.verifyEmail(pendingEmail, code, password);
       else if (authMode === 'register') {
-        const ready = await auth.register(identity, password, name, confirmation);
+        const ready = await auth.register(identity, password, name);
         if (!ready) {
           setPendingEmail(identity.trim().toLowerCase()); setAuthMode('login');
           setMessage('Te enviamos un código. Escríbelo aquí para confirmar tu correo y crear tu wallet. Si tu correo incluye un enlace, también puedes abrirlo y luego ingresar.');
           return;
         }
-      } else await auth.login(identity, password, needsMfa ? mfaCode : undefined);
+      } else await auth.login(identity, password);
       // Protected routes open the backup step for a new account, or the
       // dashboard directly for every returning account.
-      setPassword(''); setConfirmation(''); setMfaCode(''); setNeedsMfa(false);
-    } catch (e) {
-      if (isMfaRequired(e)) setNeedsMfa(true); setMessage(e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' ? e.message : 'No se pudo completar el acceso. Inténtalo nuevamente.'); }
+      setPassword('');
+    } catch (e) { setMessage(e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' ? e.message : 'No se pudo completar el acceso. Inténtalo nuevamente.'); }
     finally { lock.current = false; setBusy(false); }
   };
 
@@ -94,8 +87,8 @@ export default function WelcomeScreen() {
               </View> : null}
 
               <View style={styles.cardHeading}>
-                <Text style={styles.title}>{pendingEmail ? 'Confirma tu correo' : auth.locked && auth.user ? 'Tu wallet está bloqueada' : authMode === 'login' ? 'Bienvenido de nuevo' : 'Crea tu cuenta Movya'}</Text>
-                <Text style={styles.description}>{pendingEmail ? `Escribe el código que enviamos a ${pendingEmail}.` : auth.locked && auth.user ? 'Desbloquea Movya para continuar.' : authMode === 'login' ? 'Tu cuenta, tus contactos y tu wallet te esperan.' : 'Ingresa tus datos y tendrás tu propia wallet.'}</Text>
+                <Text style={styles.title}>{pendingEmail ? 'Confirma tu correo' : authMode === 'login' ? 'Bienvenido de nuevo' : 'Crea tu cuenta Movya'}</Text>
+                <Text style={styles.description}>{pendingEmail ? `Escribe el código que enviamos a ${pendingEmail}.` : authMode === 'login' ? 'Tu cuenta, tus contactos y tu wallet te esperan.' : 'Ingresa tus datos y tendrás tu propia wallet.'}</Text>
               </View>
 
               {authMode === 'register' ? (
@@ -114,8 +107,6 @@ export default function WelcomeScreen() {
                   onSubmitEditing={Keyboard.dismiss}
                   editable={!busy}
                   autoCapitalize="none"
-                  autoComplete="email"
-                  textContentType="username"
                   keyboardType="email-address"
                   onChangeText={setIdentity}
                   placeholder="tu@correo.com"
@@ -129,30 +120,11 @@ export default function WelcomeScreen() {
               {pendingEmail ? <View style={styles.field}><Ionicons color={colors.brand} name="key-outline" size={19} /><TextInput editable={!busy} value={code} onChangeText={setCode} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={10} placeholder="Código del correo" placeholderTextColor="#71809B" style={styles.input} /></View> : null}
               <View key={`password-${authMode}`} style={styles.field}>
                 <Ionicons color={colors.brand} name="lock-closed-outline" size={19} />
-                <PasswordInput returnKeyType="done" submitBehavior="blurAndSubmit" onSubmitEditing={Keyboard.dismiss} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} textContentType={authMode === 'register' ? 'newPassword' : 'password'} onChangeText={setPassword} placeholder="Contraseña" placeholderTextColor="#71809B" secureTextEntry={!passwordVisibility.visible} style={styles.input} value={password} />
+                <PasswordInput returnKeyType="done" submitBehavior="blurAndSubmit" onSubmitEditing={Keyboard.dismiss} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={setPassword} placeholder="Contraseña" placeholderTextColor="#71809B" secureTextEntry={!passwordVisibility.visible} style={styles.input} value={password} />
                 <PasswordVisibilityButton visible={passwordVisibility.visible} onPress={passwordVisibility.toggle} disabled={busy} />
               </View>
 
-              {needsMfa && authMode === 'login' ? <View key="mfa" style={styles.field}>
-                <Ionicons color={colors.brand} name="shield-checkmark-outline" size={19} />
-                <TextInput editable={!busy} value={mfaCode} onChangeText={setMfaCode} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} placeholder="Código de tu app de autenticación" placeholderTextColor="#71809B" style={styles.input} />
-              </View> : null}
-              {authMode === 'register' && !pendingEmail ? <View key="confirm" style={styles.field}>
-                <Ionicons color={colors.brand} name="lock-closed-outline" size={19} />
-                <PasswordInput returnKeyType="done" submitBehavior="blurAndSubmit" onSubmitEditing={Keyboard.dismiss} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" textContentType="newPassword" onChangeText={setConfirmation} placeholder="Repite tu contraseña" placeholderTextColor="#71809B" secureTextEntry={!confirmationVisibility.visible} style={styles.input} value={confirmation} />
-                <PasswordVisibilityButton visible={confirmationVisibility.visible} onPress={confirmationVisibility.toggle} disabled={busy} />
-              </View> : null}
-              {authMode === 'register' && !pendingEmail ? <View style={styles.passwordChecklist}>
-                {[
-                  [password.length >= MIN_PASSWORD_LENGTH, `Mínimo ${MIN_PASSWORD_LENGTH} caracteres`],
-                  [/[A-Z]/.test(password), 'Una letra mayúscula'],
-                  [/[a-z]/.test(password), 'Una letra minúscula'],
-                  [/[0-9]/.test(password), 'Un número'],
-                  [/[^A-Za-z0-9\s]/.test(password), 'Un carácter especial'],
-                  [confirmation.length > 0 && password === confirmation, 'Las dos contraseñas coinciden'],
-                ].map(([ok, label]) => <View key={String(label)} style={styles.requirement}><Ionicons name={ok ? 'checkmark-circle' : 'ellipse-outline'} size={14} color={ok ? '#14845F' : '#8294AA'} /><Text style={[styles.requirementText, ok && styles.requirementMet]}>{String(label)}</Text></View>)}
-              </View> : null}
-              <Text style={styles.terms}>Tu contraseña también permite recuperar tu wallet. Consérvala en un lugar seguro. {authMode === 'register' ? 'Usa al menos 10 caracteres, una mayúscula, una minúscula, un número y un carácter especial.' : ''}</Text>
+              <Text style={styles.terms}>Tu contraseña también permite recuperar tu wallet. Consérvala en un lugar seguro. {authMode === 'register' ? 'Usa al menos 12 caracteres.' : ''}</Text>
               {!auth.configured ? <Text style={styles.terms}>El acceso por correo se activará pronto. Puedes continuar probando tu wallet actual.</Text> : null}
               {message || auth.error ? <Text accessibilityLiveRegion="polite" style={[styles.description, { marginTop: 12 }]}>{message || auth.error}</Text> : null}
 
@@ -168,18 +140,13 @@ export default function WelcomeScreen() {
                 </LinearGradient>
               </PressableScale>
               {busy && auth.accessStage ? <PressableScale onPress={auth.cancelAccess} style={styles.demoButton}><Text style={styles.demoText}>Cancelar y volver a intentar</Text></PressableScale> : null}
-              {auth.user && auth.deviceUnlockAvailable && !busy ? <PressableScale onPress={() => { setBusy(true); setMessage(''); void auth.unlockWithDevice().catch(e => setMessage(e.message)).finally(() => setBusy(false)); }} style={styles.demoButton}>
-                <Ionicons color={colors.brand} name="finger-print-outline" size={18} /><Text style={styles.demoText}>Desbloquear con Face ID o huella</Text>
-              </PressableScale> : null}
-              {auth.user && auth.needsRestore && !busy ? <PressableScale onPress={() => router.push('/restore-words')} style={styles.demoButton}>
-                <Ionicons color={colors.brand} name="reader-outline" size={18} /><Text style={styles.demoText}>Restaurar con mis 12 palabras</Text>
-              </PressableScale> : null}
 
               {pendingEmail ? <>
                 <PressableScale disabled={busy} onPress={() => { setBusy(true); void auth.resendEmail(pendingEmail).then(() => setMessage('Enviamos otro código. Revisa tu correo.')).catch(e => setMessage(e.message)).finally(() => setBusy(false)); }} style={styles.demoButton}><Text style={styles.demoText}>Reenviar código</Text></PressableScale>
                 <PressableScale disabled={busy} onPress={() => { setPendingEmail(''); setCode(''); setMessage(''); }} style={styles.demoButton}><Text style={styles.demoText}>Ya confirmé mi correo · Ingresar</Text></PressableScale>
               </> : null}
               {!auth.configured ? <PressableScale onPress={() => router.replace('/(tabs)')} style={styles.demoButton}><Text style={styles.demoText}>Continuar con mi wallet de pruebas</Text></PressableScale> : null}
+              {auth.user && !auth.ready && !busy ? <PressableScale onPress={() => { setBusy(true); void auth.logout().catch(e => setMessage(e.message)).finally(() => setBusy(false)); }} style={styles.demoButton}><Text style={styles.demoText}>Ingresar con otra cuenta</Text></PressableScale> : null}
             </BlurView>
 
             <View style={styles.stellarFooter}>
@@ -204,7 +171,6 @@ const styles = StyleSheet.create({
   cardHeading: { marginVertical: 20 }, title: { color: colors.ink, fontSize: 21, fontWeight: '900', letterSpacing: -0.35 }, description: { color: '#52708D', fontSize: 12, lineHeight: 17, marginTop: 5 },
   identityTabs: { flexDirection: 'row', gap: 9, marginBottom: 10 }, identityTab: { flex: 1, height: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(111,145,183,0.24)', backgroundColor: 'rgba(233,242,251,0.62)' }, identityTabActive: { borderColor: '#8BB9FA', backgroundColor: 'rgba(231,241,255,0.94)' }, identityText: { color: colors.muted, fontSize: 12, fontWeight: '700' }, identityTextActive: { color: colors.brand },
   field: { height: 56, flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(151,181,216,0.6)', backgroundColor: 'rgba(255,255,255,0.78)', shadowColor: colors.navy, shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } }, input: { flex: 1, color: colors.ink, fontSize: 14 }, forgot: { alignSelf: 'flex-end', color: colors.brand, fontSize: 11, fontWeight: '800', marginTop: 2 }, terms: { color: '#607995', fontSize: 9, lineHeight: 14, marginTop: 2 },
-  passwordChecklist: { marginTop: 4, padding: 12, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.55)', gap: 7 }, requirement: { flexDirection: 'row', alignItems: 'center', gap: 7 }, requirementText: { color: '#71809B', fontSize: 10, fontWeight: '700' }, requirementMet: { color: '#14845F' },
   primaryButton: { height: 56, borderRadius: 18, overflow: 'hidden', marginTop: 18, shadowColor: colors.brandDark, shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 5 }, primaryButtonDisabled: { shadowOpacity: 0.06 }, primaryGradient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 }, primaryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' }, demoButton: { height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 8 }, demoText: { color: colors.brand, fontSize: 12, fontWeight: '800' },
   stellarFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 22 }, powered: { color: colors.navy, fontSize: 11, fontWeight: '800' }, stellarLogo: { width: 76, height: 22, resizeMode: 'contain' }, networkText: { color: '#365E87', fontSize: 9, textAlign: 'center', marginTop: 4, marginBottom: 4 },
 });
