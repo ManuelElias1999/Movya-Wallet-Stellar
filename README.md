@@ -244,4 +244,22 @@ These are planned milestones, not shipped features or dated delivery commitments
 
 For a proposed change, open an issue or pull request with the problem, expected behavior and relevant validation. Keep simulated features clearly labeled, preserve existing wallet addresses and backups, and include device/network context for UI or payment bugs. This README describes current behavior; older migration phases provide historical planning context.
 
+## Small flow improvements
+
+| Flow | Behavior |
+| --- | --- |
+| Contacts | Search ignores case, accents and surrounding spaces. Clear search restores the list; no matches and an empty address book have distinct guidance. Saved contact identities and payment recipient resolution are unchanged. |
+| Settings | Security remains navigable. Personal details, currency selection, help and notifications are marked as coming soon instead of appearing operational. Language selection and sign-out retain their existing behavior. |
+| Send | The amount field uses the payment service's existing seven-decimal validator. Invalid or zero amounts cannot open a review; valid transfers still require the separate review and confirmation flow. |
+| Swap | Changing either asset or reversing the pair clears the amount to avoid silently reusing it in different units. Reselecting the same asset preserves the draft. The screen explicitly labels swaps as a preview; it does not quote or execute them. |
+| Chat | Queued send events during payment preparation, submission or an unknown result are ignored before modifying the draft or conversation. Explicit payment confirmation is still required. |
+
+Regression checks for these five flows:
+
+~~~bash
+node --import tsx --test tests/contacts-ui.test.ts tests/settings-ui.test.ts tests/send-ui.test.ts tests/swap-ui.test.ts tests/chat-ui.test.ts
+~~~
+
+These tests mount the actual screens/chat component with native and backend fixtures. They do not send network transactions, integrate an LLM, or replace physical-device QA. Payment validation is also covered separately in `tests/payments.test.ts`.
+
 Built by **Manuel Elías**. Follow the project and join early access at **[movyawallet.com](https://movyawallet.com)**.
