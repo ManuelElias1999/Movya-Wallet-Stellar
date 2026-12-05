@@ -28,7 +28,6 @@ export default function SettingsScreen() {
   const auth = useAuth();
   const displayName = getDisplayName(auth.user?.user_metadata);
   const [busy, setBusy] = useState(false);
-  const [notifications, setNotifications] = useState(true);
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <InternalScreenBackground />
@@ -41,10 +40,10 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Cuenta</Text>
         <View style={styles.card}>
           {rows.map((row, index) => (
-            <PressableScale key={row.title} onPress={row.title === 'Seguridad' ? () => router.push('/security') : undefined} style={[styles.row, index > 0 && styles.divider]}>
+            <PressableScale key={row.title} accessibilityRole="button" accessibilityLabel={row.title} accessibilityState={{ disabled: row.title !== 'Seguridad' }} disabled={row.title !== 'Seguridad'} onPress={row.title === 'Seguridad' ? () => router.push('/security') : undefined} style={[styles.row, index > 0 && styles.divider]}>
               <View style={[styles.rowIcon, { backgroundColor: row.tint }]}><Ionicons name={row.icon} size={20} color={row.color} /></View>
-              <View style={styles.rowCopy}><Text style={styles.rowTitle}>{row.title}</Text><Text style={styles.rowSubtitle}>{row.subtitle}</Text></View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              <View style={styles.rowCopy}><Text style={styles.rowTitle}>{row.title}</Text><Text style={styles.rowSubtitle}>{row.title === 'Seguridad' ? row.subtitle : 'Próximamente'}</Text></View>
+              {row.title === 'Seguridad' ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}
             </PressableScale>
           ))}
         </View>
@@ -52,8 +51,8 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <View style={styles.row}>
             <View style={[styles.rowIcon, { backgroundColor: '#FCEAF0' }]}><Ionicons name="notifications-outline" size={20} color="#B94F72" /></View>
-            <View style={styles.rowCopy}><Text style={styles.rowTitle}>Notificaciones</Text><Text style={styles.rowSubtitle}>Movimientos y seguridad</Text></View>
-            <Switch onValueChange={setNotifications} trackColor={{ false: '#CED5E0', true: colors.brandIce }} thumbColor={notifications ? colors.brand : '#FFFFFF'} value={notifications} />
+            <View style={styles.rowCopy}><Text style={styles.rowTitle}>Notificaciones</Text><Text style={styles.rowSubtitle}>Próximamente</Text></View>
+            <Switch accessibilityLabel={language === 'en' ? 'Notifications (coming soon)' : 'Notificaciones (próximamente)'} disabled trackColor={{ false: '#CED5E0', true: colors.brandIce }} thumbColor="#FFFFFF" value={false} />
           </View>
         </View>
         <Text style={styles.sectionTitle}>Idioma y región</Text>
